@@ -26,7 +26,7 @@ const descriptionCommit = "c9c95fe34ced05fe076001f5c55704742bc8e7f8"
 
 // schemaCommit pins octokit/graphql-schema; Renovate updates it.
 // renovate: depName=octokit/graphql-schema
-const schemaCommit = "82ff2d4780080e6929ebb95608cefa22dfa05ac7"
+const schemaCommit = "35101cbbe5e9d8aaf38d8436a0d2db11c8e93c9e"
 
 const schemaURL = "https://raw.githubusercontent.com/octokit/graphql-schema/" + schemaCommit + "/schema.graphql"
 

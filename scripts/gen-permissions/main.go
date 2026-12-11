@@ -22,7 +22,7 @@ import (
 
 // descriptionCommit pins github/rest-api-description; Renovate updates it.
 // renovate: depName=github/rest-api-description
-const descriptionCommit = "c9c95fe34ced05fe076001f5c55704742bc8e7f8"
+const descriptionCommit = "0c949b6ae5e662b4f8bbb697f0a73bb543e400fc"
 
 // schemaCommit pins octokit/graphql-schema; Renovate updates it.
 // renovate: depName=octokit/graphql-schema

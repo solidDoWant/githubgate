@@ -93,6 +93,13 @@ type Config struct {
 	ProxyUpstreamUploads string
 	ProxyUpstreamGit     string
 	ProxyUpstreamCAFile  string
+	// ProxyUpstreamMaxConnectionAge, ProxyUpstreamPingIdle and
+	// ProxyUpstreamPingTimeout bound how long a connection to the upstreams
+	// is used for new requests, may be silent before a health ping, and may
+	// leave that ping unanswered. Zero turns a limit off.
+	ProxyUpstreamMaxConnectionAge time.Duration
+	ProxyUpstreamPingIdle         time.Duration
+	ProxyUpstreamPingTimeout      time.Duration
 	// Namespace is the server's own namespace: the default admin namespace
 	// and where the leader lease lives.
 	Namespace string
@@ -145,6 +152,11 @@ func ParseFlags(args []string, getenv func(string) string) (Config, error) {
 	flags.StringVar(&config.ProxyUpstreamUploads, "proxy-upstream-uploads", "https://"+proxy.HostUploads, "where the proxy sends uploads.github.com requests")
 	flags.StringVar(&config.ProxyUpstreamGit, "proxy-upstream-git", "https://"+proxy.HostGit, "where the proxy sends github.com git requests")
 	flags.StringVar(&config.ProxyUpstreamCAFile, "proxy-upstream-ca-file", "", "extra CA certificates the proxy's upstreams may be served with")
+
+	limits := proxy.DefaultConnectionLimits()
+	flags.DurationVar(&config.ProxyUpstreamMaxConnectionAge, "proxy-upstream-max-connection-age", limits.MaxAge, "how long a connection to the upstreams takes new requests before a fresh one replaces it; 0 turns it off")
+	flags.DurationVar(&config.ProxyUpstreamPingIdle, "proxy-upstream-ping-idle", limits.PingIdle, "how long an upstream connection may be silent before the proxy pings it; 0 turns pings off")
+	flags.DurationVar(&config.ProxyUpstreamPingTimeout, "proxy-upstream-ping-timeout", limits.PingTimeout, "how long an upstream ping may go unanswered before the connection is closed")
 	flags.StringVar(&config.GitHubBaseURL, "github-base-url", "", "GitHub REST API root (default api.github.com)")
 	flags.StringVar(&config.GitHubOAuthURL, "github-oauth-url", controller.DefaultOAuthURL, "where GitHub serves the device flow of user authorizations")
 
@@ -171,6 +183,10 @@ func ParseFlags(args []string, getenv func(string) string) (Config, error) {
 
 // proxyUpstreams parses the upstream flags. Each must be an https URL with
 // a host and nothing after its path.
+func (c Config) proxyConnectionLimits() proxy.ConnectionLimits {
+	return proxy.ConnectionLimits{MaxAge: c.ProxyUpstreamMaxConnectionAge, PingIdle: c.ProxyUpstreamPingIdle, PingTimeout: c.ProxyUpstreamPingTimeout}
+}
+
 func (c Config) proxyUpstreams() (proxy.Upstreams, error) {
 	upstreams := proxy.DefaultUpstreams()
 
@@ -435,7 +451,7 @@ func newForwarder(config Config, store *model.Store, srv *server.Server, userTok
 		}
 	}
 
-	transport, err := proxy.NewTransport(extraRoots)
+	transport, err := proxy.NewTransport(extraRoots, config.proxyConnectionLimits())
 	if err != nil {
 		return nil, fmt.Errorf("--proxy-upstream-ca-file: %w", err)
 	}

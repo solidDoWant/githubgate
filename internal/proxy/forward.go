@@ -3,6 +3,7 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -127,23 +128,35 @@ func (u Upstreams) of(host string) *url.URL {
 }
 
 // NewTransport returns the transport to GitHub: the system roots plus
-// extraRoots when set, and the dial and response header timeouts.
-func NewTransport(extraRoots []byte) (*http.Transport, error) {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.DialContext = (&net.Dialer{Timeout: upstreamDialTimeout, KeepAlive: 30 * time.Second}).DialContext
-	transport.ResponseHeaderTimeout = upstreamHeaderTimeout
-	transport.Proxy = nil
+// extraRoots when set, the dial and response header timeouts, and the
+// connection health limits in limits.
+func NewTransport(extraRoots []byte, limits ConnectionLimits) (*Transport, error) {
+	var pool *x509.CertPool
 
 	if len(extraRoots) > 0 {
-		pool, err := systemPoolWith(extraRoots)
-		if err != nil {
+		var err error
+
+		if pool, err = systemPoolWith(extraRoots); err != nil {
 			return nil, err
 		}
-
-		transport.TLSClientConfig.RootCAs = pool
 	}
 
-	return transport, nil
+	return newTransport(limits, func() *http.Transport {
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport.DialContext = (&net.Dialer{Timeout: upstreamDialTimeout, KeepAlive: 30 * time.Second}).DialContext
+		transport.ResponseHeaderTimeout = upstreamHeaderTimeout
+		transport.Proxy = nil
+		transport.HTTP2 = &http.HTTP2Config{
+			SendPingTimeout: limits.PingIdle,
+			PingTimeout:     limits.PingTimeout,
+		}
+
+		if pool != nil {
+			transport.TLSClientConfig.RootCAs = pool
+		}
+
+		return transport
+	}), nil
 }
 
 // ForwarderOptions configure NewForwarder.
@@ -162,7 +175,7 @@ type ForwarderOptions struct {
 	// /user/{id}/... request; with none, every such request is refused.
 	Accounts  AccountResolver
 	Upstreams Upstreams
-	// Transport sends requests upstream; NewTransport(nil) when nil.
+	// Transport sends requests upstream; NewTransport(nil, DefaultConnectionLimits()) when nil.
 	Transport http.RoundTripper
 	// Audit receives one line per forwarded or refused request; discarded
 	// when nil.
@@ -181,7 +194,7 @@ type HTTPForwarder struct {
 // NewForwarder returns a forwarder.
 func NewForwarder(options ForwarderOptions) (*HTTPForwarder, error) {
 	if options.Transport == nil {
-		transport, err := NewTransport(nil)
+		transport, err := NewTransport(nil, DefaultConnectionLimits())
 		if err != nil {
 			return nil, err
 		}
